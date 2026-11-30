@@ -17,6 +17,8 @@ class CacheSimulator:
         evicted = []
         for key in keys[hits:]:
             hit, victims = self.policy.access(key, pinned)
-            if hit: raise AssertionError("non-prefix cache hit violates engine flow")
+            # A later block can be resident even after an earlier prefix block
+            # was evicted. It cannot be reused for this request, but it must be
+            # touched exactly as the engine does so policy state stays aligned.
             evicted.extend(victims); pinned.add(key)
         return RequestResult(hits, len(keys) - hits, tuple(evicted))

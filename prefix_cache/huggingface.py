@@ -49,7 +49,10 @@ class HuggingFaceCallbacks:
         """Normalize a modern Cache object or old tuple cache to legacy form."""
         if cache is None:
             return ()
-        return cache.to_legacy_cache() if hasattr(cache, "to_legacy_cache") else tuple(cache)
+        layers = cache.to_legacy_cache() if hasattr(cache, "to_legacy_cache") else tuple(cache)
+        # Transformers 5 iterates DynamicCache as (key, value, auxiliary)
+        # triples, while previous releases exposed pairs.
+        return tuple((layer[0], layer[1]) for layer in layers)
 
     def make_cache(self, prefix_kv):
         legacy = self.gathered_to_legacy(prefix_kv)
@@ -59,7 +62,10 @@ class HuggingFaceCallbacks:
             from transformers import DynamicCache
         except ImportError as exc:
             raise RuntimeError("Transformers is required for dynamic cache reconstruction") from exc
-        return DynamicCache.from_legacy_cache(legacy)
+        if hasattr(DynamicCache, "from_legacy_cache"):
+            return DynamicCache.from_legacy_cache(legacy)
+        # Transformers 5 accepts populated layer data in its constructor.
+        return DynamicCache(legacy, config=self.model.config)
 
     def _inputs(self, tokens: Sequence[int], prefix_length: int):
         try:

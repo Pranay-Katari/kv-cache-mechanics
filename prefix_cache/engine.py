@@ -11,6 +11,24 @@ class BlockPool:
         except ImportError as exc: raise RuntimeError("BlockPool requires PyTorch") from exc
         self.n_blocks = n_blocks
         self.data = torch.empty(n_blocks, layers, 2, kv_heads, block_size, head_dim, dtype=dtype, device=device)
+    @classmethod
+    def from_model(cls, model, n_blocks: int, block_size: int = 16, *, device=None):
+        """Allocate a pool from a decoder-only HF model's KV geometry.
+
+        Grouped-query models expose ``num_key_value_heads``; standard
+        multi-head attention falls back to ``num_attention_heads``.
+        """
+        config = model.config
+        layers = getattr(config, "num_hidden_layers", getattr(config, "n_layer", None))
+        heads = getattr(config, "num_key_value_heads", None) or getattr(config, "num_attention_heads", getattr(config, "n_head", None))
+        hidden = getattr(config, "hidden_size", getattr(config, "n_embd", None))
+        attention_heads = getattr(config, "num_attention_heads", getattr(config, "n_head", None))
+        if None in (layers, heads, hidden, attention_heads) or hidden % attention_heads:
+            raise ValueError("model config must provide valid layer, head, and hidden-size fields")
+        if device is None:
+            try: device = model.device
+            except AttributeError: device = next(model.parameters()).device
+        return cls(n_blocks, layers, heads, block_size, hidden // attention_heads, dtype=model.dtype, device=device)
     def gather(self, slots: Sequence[int]):
         import torch
         if not slots:
