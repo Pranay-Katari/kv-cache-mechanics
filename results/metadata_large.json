@@ -1,0 +1,26 @@
+{
+  "model": "/workspace/models/qwen2.5-0.5b (Qwen/Qwen2.5-0.5B-Instruct)",
+  "dtype": "float16",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "cuda_runtime": "13.2",
+  "torch": "2.15.0+cu132",
+  "transformers": "5.24.1",
+  "driver": "595.104.02",
+  "seed_base": 7,
+  "workload": {
+    "documents": 16,
+    "tokens_per_document": 128,
+    "requests_per_window": 48,
+    "windows": 2,
+    "warmup_per_run": 16,
+    "repeats": 5,
+    "block_size": 16,
+    "pool_fractions": [
+      0.125,
+      0.25,
+      0.5,
+      1.0
+    ]
+  },
+  "command": "python scripts/run_experiments.py --model /workspace/models/qwen2.5-0.5b --documents 16 --document-tokens 128 --requests-per-window 48 --windows 2 --warmup 16 --pool-fractions 0.125,0.25,0.5,1.0 --repeats 5 --output results/ttft_large.csv"
+}
