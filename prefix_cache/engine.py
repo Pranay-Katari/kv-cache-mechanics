@@ -46,7 +46,9 @@ class PrefixCacheEngine:
         self.pool, self.policy, self.prefill = pool, policy, prefill
         self.decode, self.block_slice, self.block_size = decode, block_slice, block_size
         self.slot_of, self.free = {}, list(range(pool.n_blocks))
-    def serve(self, tokens: Sequence[int], max_new_tokens: int):
+    def serve(self, tokens: Sequence[int], max_new_tokens: int, *, on_first_token=None):
+        if not tokens or max_new_tokens < 1:
+            raise ValueError("a nonempty prompt and at least one output token are required")
         keys = block_keys(tokens, self.block_size); hits = 0
         while hits < len(keys) and self.policy.contains(keys[hits]): hits += 1
         pinned = set(keys[:hits])
@@ -55,10 +57,11 @@ class PrefixCacheEngine:
         # its final block in that case, using the preceding cached blocks, so
         # the adapter can produce the first token without storing logits in
         # every pool slot. Policy hit accounting remains unchanged.
-        kv_hits = hits if hits < len(keys) else max(0, hits - 1)
+        kv_hits = hits if hits * self.block_size < len(tokens) else max(0, hits - 1)
         prefix = self.pool.gather([self.slot_of[key] for key in keys[:kv_hits]])
         logits, new_kv = self.prefill(tokens[kv_hits * self.block_size:], prefix)
         first_token = int(logits[-1].argmax().item())  # intentional TTFT synchronization point
+        if on_first_token is not None: on_first_token(kv_hits * self.block_size)
         for index, key in enumerate(keys[hits:]):
             hit, evicted = self.policy.access(key, pinned)
             for victim in evicted: self.free.append(self.slot_of.pop(victim))

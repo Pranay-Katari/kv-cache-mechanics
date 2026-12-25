@@ -1,5 +1,37 @@
 # ARC Prefix Cache Engine
 
+> **Measurement correction:** Existing `results/ttft*.csv` and the historical table below measured the full request path, including cache admission, rather than first-token latency. Their skipped-token figures also overcount fully cached prompts. They are retained as historical data and must not be used as TTFT or actual skipped-token results. New runs use wall-clock timing ending at first-token availability.
+
+## Corrected exploratory experiments
+
+On an RTX 4090, Qwen2.5-0.5B-Instruct FP16, PyTorch 2.16.0+cu132 and Transformers 5.27.1, the corrected wall-clock measurement runs from request entry until the first token is read, before admission and further decode. The GPU is synchronized before each measurement. Full-prefill and reconstructed-prefix final logits passed `atol=0.03, rtol=0.03` at each tested length; maximum absolute differences are in the CSV.
+
+| Prompt tokens | Full prefill TTFT (ms) | Cached-prefix TTFT (ms) | Tokens actually skipped |
+| ---: | ---: | ---: | ---: |
+| 128 | 27.16 +/- 10.27 | 24.77 +/- 0.42 | 112 |
+| 512 | 23.34 +/- 0.75 | 25.14 +/- 0.33 | 496 |
+| 2,048 | 25.88 +/- 0.06 | 26.11 +/- 0.61 | 2,032 |
+| 4,096 | 45.33 +/- 1.09 | 27.32 +/- 0.70 | 4,080 |
+| 8,192 | 95.27 +/- 0.32 | 30.15 +/- 0.79 | 8,176 |
+
+Values are mean +/- sample standard deviation over five consecutive trials. The first length includes first-run warmup overhead; its high variance makes it unsuitable for a performance claim. Each cached request recomputes its last 16-token block to produce logits. This is a small exploratory run, not a general hardware or model comparison. Raw results: [`prefill_lengths_corrected.csv`](results/prefill_lengths_corrected.csv).
+
+The scan experiment used eight hot documents of 512 tokens; each of four cycles sampled 24 hot requests followed by 16 one-time scan documents. It used five seeds (7-11), 16 warmup requests per run, and three pool capacities. All engine prefix-hit counts matched the simulator per request.
+
+| Pool blocks | Policy | Mean TTFT (ms) | Mean prefix blocks hit | Mean tokens actually skipped |
+| ---: | --- | ---: | ---: | ---: |
+| 64 | LRU | 22.51 +/- 0.23 | 3.73 | 57.87 |
+| 64 | DBL | 22.33 +/- 0.07 | 2.53 | 39.27 |
+| 64 | ARC | 22.44 +/- 0.06 | 3.64 | 56.49 |
+| 128 | LRU | 22.68 +/- 0.07 | 7.96 | 123.31 |
+| 128 | DBL | 22.64 +/- 0.13 | 6.53 | 101.27 |
+| 128 | ARC | 22.72 +/- 0.10 | 8.44 | 130.89 |
+| 256 | LRU | 22.98 +/- 0.10 | 12.44 | 192.89 |
+| 256 | DBL | 22.84 +/- 0.06 | 10.09 | 156.38 |
+| 256 | ARC | 23.32 +/- 0.03 | 16.71 | 259.02 |
+
+TTFT values are mean +/- sample standard deviation of per-repeat means. Prefix hit rate is the mean blocks hit divided by 32 blocks per request; at 256 blocks, ARC hit 52.2% versus LRU's 38.9%, but did not reduce TTFT in this short-context scan run. Pool fractions in the CSV use the hot set as denominator; unique scan blocks expand the full working set. The workloads are synthetic, policy order is fixed, and there is no randomization against time drift. Results: [`scan_corrected.csv`](results/scan_corrected.csv), [`scan_corrected_summary.csv`](results/scan_corrected_summary.csv).
+
 > **Status: in progress.** This is a small, batch-size-one research prototype for studying whether smarter KV-prefix-cache eviction improves time to first token (TTFT). It is not production inference infrastructure and does not yet include GPU experiment results.
 
 ## Why this exists

@@ -26,3 +26,15 @@ class EngineFlowTests(unittest.TestCase):
         engine.serve([1, 2, 3, 4], 1)
         self.assertEqual(suffixes[-1], [3, 4])
         self.assertEqual(len(pool.gathers[-1]), 1)
+
+    def test_partial_last_block_keeps_all_cached_blocks(self):
+        pool, policy = _Pool(), LRU(4)
+        suffixes, skipped = [], []
+        def prefill(suffix, _prefix):
+            suffixes.append(list(suffix))
+            return _Logits(), object()
+        engine = PrefixCacheEngine(pool, policy, prefill, lambda *_: [], lambda *_: None, block_size=2)
+        engine.serve([1, 2, 3, 4, 5], 1)
+        engine.serve([1, 2, 3, 4, 5], 1, on_first_token=skipped.append)
+        self.assertEqual(suffixes[-1], [5])
+        self.assertEqual(skipped, [4])

@@ -7,19 +7,18 @@ import time
 def measure_ttft(engine, tokens, max_new_tokens: int):
     """Serve once and return ``(result, milliseconds, timing_source)``.
 
-    CUDA events measure device work. Other devices use wall time only as a
-    development fallback; it is not a GPU TTFT measurement.
+    Wall time ends when the first token is available, before admission and
+    decode. The elapsed value includes CPU policy and GPU synchronization.
     """
     import torch
 
     device = engine.pool.data.device
     if device.type == "cuda":
-        start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-        start.record()
-        result = engine.serve(tokens, max_new_tokens)
-        end.record()
-        end.synchronize()
-        return result, start.elapsed_time(end), "cuda-event"
+        torch.cuda.synchronize(device)
     started = time.perf_counter()
-    result = engine.serve(tokens, max_new_tokens)
-    return result, (time.perf_counter() - started) * 1_000, "wall-clock-development-only"
+    observation = {}
+    def first_token(skipped):
+        observation["ms"] = (time.perf_counter() - started) * 1_000
+        observation["skipped"] = skipped
+    result = engine.serve(tokens, max_new_tokens, on_first_token=first_token)
+    return result, observation["ms"], "wall-clock-first-token", observation["skipped"]

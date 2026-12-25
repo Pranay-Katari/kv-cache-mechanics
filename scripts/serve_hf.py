@@ -35,9 +35,9 @@ def main():
     callbacks = HuggingFaceCallbacks(model)
     engine = PrefixCacheEngine(pool, policy_class(pool.n_blocks), callbacks.prefill, callbacks.decode, callbacks.block_slice, args.block_size)
     token_ids = tokenizer(args.prompt, add_special_tokens=True).input_ids
-    (first, rest, hits), ttft_ms, source = measure_ttft(engine, token_ids, args.max_new_tokens)
+    (first, rest, hits), ttft_ms, source, skipped = measure_ttft(engine, token_ids, args.max_new_tokens)
     print(tokenizer.decode([first, *rest], skip_special_tokens=True))
-    print(f"cached_blocks={hits} ttft_ms={ttft_ms:.2f} timing={source}")
+    print(f"cached_blocks={hits} skipped_tokens={skipped} ttft_ms={ttft_ms:.2f} timing={source}")
 
 
 if __name__ == "__main__":
